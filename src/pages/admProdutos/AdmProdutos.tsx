@@ -1,7 +1,7 @@
 import './AdmProdutos.css'
 import iconJacquin from "../../assets/img/icon_jacquin.png"
 import Dialog from '../../components/dialog/Dialog'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { ProdutoRequest, Produto } from '../../types/Produto'
 import type { Categoria } from '../../types/Categoria'
 import produtoService from '../../services/produtoService'
@@ -27,7 +27,6 @@ function AdmProdutos() {
     const [erro, setErro] = useState('');
     const [mensagem, setMensagem] = useState('');
     const [salvando, setSalvando] = useState(false);
-    const [mostrar, setMostrar] = useState(false);
 
     useEffect(() => {
         if (!sessionStorage.getItem('token')) return;
@@ -37,26 +36,63 @@ function AdmProdutos() {
                 setCategorias(categoriasAPI);
             })
             .catch(() => setErro("Não foi possível carregar os dados."))
-    })
+    }, [])
 
-    const aoFechar = () => setMostrar(false)
+    function limparFormulario() {
+        setFormulario(formularioVazio);
+        setArquivo(null);
+        setEditandoId(null)
+        const campoArquivo = document.getElementById('img') as HTMLInputElement | null
+        if (campoArquivo) campoArquivo.value = '';
+    }
 
-    const aoConfirmar = () => {
-        alert("Produto excluído")
-        setMostrar(false)
+    async function salvar(evento: FormEvent<HTMLFormElement>) {
+        evento.preventDefault();
+        setErro('');
+        setMensagem('');
+
+        if (formulario.categoriaIds.length === 0) {
+            setErro("Selecione ao menos um categoria.")
+            return;
+        }
+        setSalvando(true);
+
+        try {
+            const dados = {
+                ...formulario, nome: formulario.nome.trim(),
+                descricaoCurta: formulario.descricaoCurta.trim(),
+                descricaoLonga: formulario.descricaoLonga.trim(),
+                imagem: formulario.imagem.trim()
+            };
+
+            if (editandoId === null) {
+                if (!arquivo) {
+                    setErro("Selecione uma imagem para cadastrar o produto");
+                    return;
+                }
+                const novo = await produtoService.cadastrar(dados, arquivo);
+                setProdutos(anteriores => [...anteriores, novo]);
+                setMensagem('Produto Cadastrado!');
+            }
+            limparFormulario();
+        } catch {
+            setErro("Não foi possível salvar o produto!")
+        } finally {
+            setSalvando(false);
+        }
     }
 
     async function excluir() {
-        if(!excluindo) return;
-        try{
+        if (!excluindo) return;
+        try {
             await produtoService.excluir(excluindo.id);
             setProdutos(anteriores => anteriores.filter(item => item.id !== excluindo.id))
-            if(editandoId === excluindo.id) limparFormulario();
+            if (editandoId === excluindo.id) limparFormulario();
             setMensagem("Produto excluído.");
             setErro('')
-        }catch{
+        } catch {
             setErro("Não foi possível exluir o produto");
-        } finally{
+        } finally {
             setExcluindo(null);
         }
     }
@@ -72,7 +108,7 @@ function AdmProdutos() {
                         <span>Enregistrement du Produit</span>
                         <hr />
                     </div>
-                    <form action="">
+                    <form onSubmit={salvar}>
                         <div className="inputs_form">
                             <div className="form_coluna1">
                                 <div className="linha_form lf_coluna">
@@ -80,14 +116,22 @@ function AdmProdutos() {
                                     <input
                                         placeholder="Ex: Opera Éternelle"
                                         type="text"
-                                        name=""
-                                        id=""
+                                        value={formulario.nome}
+                                        onChange={evento => setFormulario({ ...formulario, nome: evento.target.value })}
                                     />
                                 </div>
                                 <div className="linha_form lf_linha">
                                     <div className="input_cat lf_coluna">
                                         <label htmlFor="">categorias</label>
-                                        <input type="text" placeholder="Ex: Café, Chocolate, Bolo" />
+                                        {categorias.map(categoria =>
+                                            <label key={categoria.id}>
+                                                <input
+                                                    type='checkbox'
+                                                    checked={formulario.categoriaIds.includes(categoria.id)}
+                                                    onChange={() => alterarCategoria(categoria.id)}></input>
+                                                    {categoria.nome}
+                                            </label>
+                                        )}
                                     </div>
                                     <div className="input_img lf_coluna">
                                         <span>imagem</span>
@@ -137,6 +181,8 @@ function AdmProdutos() {
                                 </div>
                             </div>
                         </div>
+                        {erro && <p role='alert'>{erro}</p>}
+                        {mensagem && <p role='status'>{mensagem}</p>}
                         <input type="button" defaultValue="cadastrar" />
                     </form>
                 </div>
@@ -162,12 +208,12 @@ function AdmProdutos() {
                                 <tr key={produto.id}>
                                     <td data-cell="nome">{produto.nome}</td>
                                     <td data-cell="categorias">{
-                                    produto.categoriaIds.map(id => categorias.find(categoria => categoria.id === id)?.nome ?? id).join(', ')}</td>
+                                        produto.categoriaIds.map(id => categorias.find(categoria => categoria.id === id)?.nome ?? id).join(', ')}</td>
                                     <td data-cell="descrição">
                                         {produto.descricaoCurta}
                                     </td>
                                     <td data-cell="opções">
-                                        <button type='button' onClick={() => setMostrar(true)}>
+                                        <button type='button' style={{background: "none", border: "none"}} onClick={() => setExcluindo(produto)}>
                                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640">
                                                 {/*! Font Awesome Pro 7.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2026 Fonticons, Inc. */}
                                                 <path
@@ -176,24 +222,22 @@ function AdmProdutos() {
                                                 />
                                             </svg>
                                         </button>
-                                        <Dialog
-                                            title='Excluir Produto'
-                                            mostrar={mostrar}
-                                            mensagem='Tem certeza que quer excluir este produto?'
-                                            textoConfirmar='Excluir'
-                                            textoCancelar='Cancelar'
-                                            aoConfirmar={aoConfirmar}
-                                            aoFechar={aoFechar}
-                                        />
                                     </td>
                                 </tr>
                             )}
-
-
                         </tbody>
                     </table>
                 </div>
             </section>
+            <Dialog
+                title='Excluir Produto'
+                mostrar={excluindo !== null}
+                mensagem={`Tem certeza que quer excluir ${excluindo?.nome}?`}
+                textoConfirmar='Excluir'
+                textoCancelar='Cancelar'
+                aoConfirmar={excluir}
+                aoFechar={() => setExcluindo(null)}
+            />
         </main>
 
     )
